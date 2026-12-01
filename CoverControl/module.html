@@ -32,10 +32,8 @@ let s = /*__STATE__*/{};
 const $ = id => document.getElementById(id);
 const root = $('cccov');
 const WOOD = '#B07A3B', LINE = '#7A4A16', GLASS = '#B5D4F4', FRAME = 'color-mix(in srgb,var(--content-color,#222) 45%,transparent)';
-const ICONS = {
-  wind: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 8h10a3 3 0 1 0-3-3"/><path d="M3 12h15a3 3 0 1 1-3 3"/><path d="M3 16h7"/></svg>',
-  unoccupied: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>'
-};
+const FABRIC = '#D8D0C0', FOLD = '#B3A88F', SKY = '#E8F3FC';
+const LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 let messageTimer = 0, shownMessage = s.messageId || 0, layout = '';
 const shown = [];     // per element: drawn opening 0 (closed) .. 1 (open)
 const anim = [];
@@ -73,7 +71,7 @@ function wing(hinge, outer, y, h, c) {
 }
 
 // Single-sash window (half the height of a door, with a sill) or door, both with two folding wings.
-function draw(svg, door, p) {
+function drawShutter(door, p) {
   const ow = 28, oh = door ? 70 : 35, ox = 18, oy = door ? 5 : 22, hw = ow / 2;
   let out = `<rect x="${ox - 1.5}" y="${oy - 1.5}" width="${ow + 3}" height="${oh + 3}" rx="1.2" fill="none" stroke="${FRAME}" stroke-width="1.1"/>`
     + `<rect x="${ox}" y="${oy}" width="${ow}" height="${oh}" fill="${GLASS}"/>`;
@@ -81,17 +79,59 @@ function draw(svg, door, p) {
     ? `<line x1="${ox + ow - 4}" y1="${oy + oh * 0.52}" x2="${ox + ow - 4}" y2="${oy + oh * 0.6}" stroke="${FRAME}" stroke-width="1.4" stroke-linecap="round"/>`
     : `<line x1="${ox - 4}" y1="${oy + oh + 3}" x2="${ox + ow + 4}" y2="${oy + oh + 3}" stroke="${FRAME}" stroke-width="1.6" stroke-linecap="round"/>`;
   const c = Math.cos(Math.PI * p), hl = ox - 1.5, hr = ox + ow + 1.5, span = hw + 1.5;
-  svg.innerHTML = out + wing(hl, hl + span * c, oy, oh, c) + wing(hr, hr - span * c, oy, oh, c);
+  return out + wing(hl, hl + span * c, oy, oh, c) + wing(hr, hr - span * c, oy, oh, c);
 }
 
-function animate(i, svg, door, to) {
+// Roof window seen from the room: a trapezoid in the slope (narrower at the top). Points of the opening
+// at height f (0 = top, 1 = bottom).
+const RW = {top: 14, bottom: 66, tl: 17, tr: 47, bl: 9, br: 55};
+function edge(f) {
+  return [RW.tl + (RW.bl - RW.tl) * f, RW.tr + (RW.br - RW.tr) * f, RW.top + (RW.bottom - RW.top) * f];
+}
+function quad(a, b, fill, extra = '') {
+  return `<polygon points="${a[0]},${a[2]} ${a[1]},${a[2]} ${b[1]},${b[2]} ${b[0]},${b[2]}" fill="${fill}" ${extra}/>`;
+}
+function roofFrame() {
+  const t = edge(0), b = edge(1);
+  return `<polygon points="${t[0] - 2},${t[2] - 2} ${t[1] + 2},${t[2] - 2} ${b[1] + 2.5},${b[2] + 2} ${b[0] - 2.5},${b[2] + 2}" fill="none" stroke="${FRAME}" stroke-width="1.4" stroke-linejoin="round"/>`;
+}
+// Open: the sash swings out at the bottom (it seems to get shorter) and shows the sky below it.
+function drawRoofWindow(p) {
+  const t = edge(0), b = edge(1), sash = edge(1 - 0.32 * p);
+  let out = roofFrame() + quad(t, b, SKY) + quad(t, sash, GLASS);
+  out += `<line x1="${sash[0]}" y1="${sash[2]}" x2="${sash[1]}" y2="${sash[2]}" stroke="${FRAME}" stroke-width="${1 + 1.4 * p}" stroke-linecap="round"/>`;
+  // Handle bar at the top of the sash.
+  out += `<line x1="${t[0] + 6}" y1="${t[2] + 2.5}" x2="${t[1] - 6}" y2="${t[2] + 2.5}" stroke="${FRAME}" stroke-width="1.2" stroke-linecap="round"/>`;
+  return out;
+}
+// Store: fabric runs down from the roller at the top; p = 1 is down (closed).
+function drawStore(p) {
+  const t = edge(0), b = edge(1), lower = edge(Math.max(0.04, p));
+  let out = roofFrame() + quad(t, b, GLASS);
+  out += quad(t, lower, FABRIC, `stroke="${FOLD}" stroke-width="0.5"`);
+  for (let k = 1; k < 6; k++) {
+    const e = edge(k / 6);
+    if (e[2] < lower[2] - 1) out += `<line x1="${e[0]}" y1="${e[2]}" x2="${e[1]}" y2="${e[2]}" stroke="${FOLD}" stroke-width="0.4"/>`;
+  }
+  out += `<line x1="${lower[0]}" y1="${lower[2]}" x2="${lower[1]}" y2="${lower[2]}" stroke="${FOLD}" stroke-width="1.6" stroke-linecap="round"/>`;
+  out += `<rect x="${t[0] - 1}" y="${t[2] - 3.5}" width="${t[1] - t[0] + 2}" height="3.5" rx="1.75" fill="${FOLD}"/>`;
+  return out;
+}
+
+function draw(svg, type, p) {
+  svg.innerHTML = type === 'roofwindow' ? drawRoofWindow(p)
+    : type === 'store' ? drawStore(1 - p)
+    : drawShutter(type === 'door', p);
+}
+
+function animate(i, svg, type, to) {
   cancelAnimationFrame(anim[i]);
   const from = shown[i], t0 = performance.now(), d = 750 * Math.abs(to - from);
   const f = t => {
     let u = d ? Math.min(1, (t - t0) / d) : 1;
     u = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
     shown[i] = from + (to - from) * u;
-    draw(svg, door, shown[i]);
+    draw(svg, type, shown[i]);
     if (u < 1) anim[i] = requestAnimationFrame(f);
   };
   anim[i] = requestAnimationFrame(f);
@@ -104,7 +144,7 @@ function build() {
     el.className = 'el';
     el.innerHTML = '<span class="lbl"></span><svg viewBox="0 0 64 80" role="button"></svg><div class="foot"></div>';
     el.querySelector('svg').addEventListener('click', () => {
-      if (!s.valid || s.lock || typeof requestAction !== 'function') return;
+      if (!s.valid || (s.elements[i] || {}).locked || typeof requestAction !== 'function') return;
       el.classList.add('busy');
       setTimeout(() => el.classList.remove('busy'), 600);
       requestAction('Toggle', i);
@@ -127,18 +167,18 @@ function render() {
   root.classList.toggle('one', els.length === 1);
 
   els.forEach((e, i) => {
-    const el = root.children[i], svg = el.querySelector('svg'), door = e.type === 'door', target = e.closed ? 0 : 1;
+    const el = root.children[i], svg = el.querySelector('svg'), target = e.closed ? 0 : 1;
     el.querySelector('.lbl').textContent = e.name;
-    el.classList.toggle('locked', !!s.lock);
-    if (Math.abs(shown[i] - target) > 0.001) animate(i, svg, door, target); else draw(svg, door, target);
+    el.classList.toggle('locked', !!e.locked);
+    if (Math.abs(shown[i] - target) > 0.001) animate(i, svg, e.type, target); else draw(svg, e.type, target);
 
     const foot = el.querySelector('.foot');
     foot.textContent = '';
-    if (s.lock) {
+    if (e.locked) {
       const b = document.createElement('span');
       b.className = 'badge';
-      b.innerHTML = ICONS[s.lock] || '';
-      b.append(t[s.lock] || '');
+      b.innerHTML = LOCK;
+      b.append(t.locked || '');
       foot.append(b);
     } else {
       const b = document.createElement('button');
