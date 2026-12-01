@@ -1,0 +1,28 @@
+{
+  "translations": {
+    "de": {
+      "Add 1 or 2 shutters, each with a direction relay and a manual relay.": "1 oder 2 Läden hinzufügen, jeder mit Richtungsrelais und Manu-Relais.",
+      "Auto": "Auto",
+      "Automatic": "Automatik",
+      "Closed": "Zu",
+      "Commands go to the hand key of the LCN module of the manual relay: kurz = automatic, lang = close, los = open.": "Die Befehle gehen an die Handtaste des LCN-Moduls des Manu-Relais: kurz = Automatik, lang = zu, los = auf.",
+      "Direction relay (on = closed)": "Richtungsrelais (ein = zu)",
+      "Door": "Tür",
+      "Hand key": "Handtaste",
+      "Hand keys are written as A1 to D8.": "Handtasten werden als A1 bis D8 geschrieben.",
+      "Manual relay": "Manu-Relais",
+      "Name": "Name",
+      "Not configured": "Nicht konfiguriert",
+      "Occupancy (0 = unoccupied, shutters locked)": "Belegung (0 = unbelegt, Läden gesperrt)",
+      "Open": "Auf",
+      "Shutters (at most 2)": "Läden (höchstens 2)",
+      "The command could not be sent.": "Der Befehl konnte nicht gesendet werden.",
+      "The instance is not configured correctly.": "Die Instanz ist nicht richtig konfiguriert.",
+      "Type": "Typ",
+      "Unoccupied": "Unbelegt",
+      "Wind": "Wind",
+      "Wind (on = shutters locked)": "Wind (ein = Läden gesperrt)",
+      "Window": "Fenster"
+    }
+  }
+}

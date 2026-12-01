@@ -1,0 +1,14 @@
+{
+  "id": "{BA6504EF-8278-43E8-8C72-DE19DC284E44}",
+  "name": "CoverControl",
+  "type": 3,
+  "vendor": "Cassanis Automation",
+  "url": "https://github.com/wowbagger60/ClimateControlLCN/blob/main/CoverControl/README.md",
+  "aliases": [
+    "Cover Control"
+  ],
+  "parentRequirements": [],
+  "childRequirements": [],
+  "implemented": [],
+  "prefix": "CCCOV"
+}

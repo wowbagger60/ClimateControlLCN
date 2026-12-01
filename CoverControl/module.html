@@ -1,0 +1,177 @@
+<style>
+/* Symcon sets --content-color, the font and body margins that leave room for the title. */
+/* Symcon's own tiles show values in the light cut of its font; the body default (400) looks bold next to them. */
+#cccov{position:fixed;container-type:size;color:var(--content-color,#222);font-weight:300;-webkit-tap-highlight-color:transparent;
+  user-select:none;-webkit-user-select:none;display:flex;justify-content:center;gap:1cqmin}
+.el{flex:1;max-width:50%;display:flex;flex-direction:column;align-items:center;gap:1cqmin;min-width:0}
+#cccov.one .el{max-width:62%}
+.lbl{font-size:max(11px,5cqmin);opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.el svg{flex:1;width:100%;min-height:0;cursor:pointer;transition:opacity .4s}
+.el.locked svg{opacity:.45;cursor:default}
+.el.busy svg{opacity:.75}
+.foot{height:max(22px,9cqmin);display:flex;align-items:center}
+button{all:unset;cursor:pointer;color:inherit;box-sizing:border-box}
+/* Auto: a filled pill shows that the automation is active; an outlined pill switches back to it. */
+.auto{font-size:max(11px,4.5cqmin);padding:.6cqmin 3.5cqmin;border-radius:99px;white-space:nowrap;
+  border:1.5px solid color-mix(in srgb,currentColor 35%,transparent)}
+.auto.on{cursor:default;border-color:transparent;background:color-mix(in srgb,currentColor 12%,transparent)}
+.badge{font-size:max(11px,4.5cqmin);display:flex;align-items:center;gap:1cqmin;opacity:.8;white-space:nowrap}
+.badge svg{width:1.2em;height:1.2em;flex:none}
+#message{position:absolute;z-index:1;left:4%;right:4%;bottom:0;text-align:center;font-size:clamp(10px,3.6cqw,13px);color:#c0392b;
+  background:var(--cccov-base,#fff);border-radius:6px;padding:2px 4px}
+#invalid{position:absolute;inset:0;display:grid;place-items:center;font-size:clamp(11px,4cqw,16px);opacity:.7}
+[hidden]{display:none!important}
+</style>
+<div id="cccov"></div>
+<div id="invalid" hidden></div>
+<div id="message" role="status" hidden></div>
+<script>
+(() => {
+'use strict';
+let s = /*__STATE__*/{};
+const $ = id => document.getElementById(id);
+const root = $('cccov');
+const WOOD = '#B07A3B', LINE = '#7A4A16', GLASS = '#B5D4F4', FRAME = 'color-mix(in srgb,var(--content-color,#222) 45%,transparent)';
+const ICONS = {
+  wind: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 8h10a3 3 0 1 0-3-3"/><path d="M3 12h15a3 3 0 1 1-3 3"/><path d="M3 16h7"/></svg>',
+  unoccupied: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>'
+};
+let messageTimer = 0, shownMessage = s.messageId || 0, layout = '';
+const shown = [];     // per element: drawn opening 0 (closed) .. 1 (open)
+const anim = [];
+
+function fit() {
+  const st = getComputedStyle(document.body);
+  for (const k of ['Top', 'Bottom', 'Left', 'Right']) root.style[k.toLowerCase()] = st['margin' + k];
+}
+function shade() {
+  const probe = document.createElement('span');
+  probe.style.color = 'var(--content-color, #222)';
+  document.body.append(probe);
+  const rgb = (getComputedStyle(probe).color.match(/[\d.]+/g) || [34, 34, 34]).map(Number);
+  probe.remove();
+  root.style.setProperty('--cccov-base', 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2] > 128 ? '#333438' : '#ffffff');
+}
+
+// One shutter wing turning around its hinge. c = cos of the angle: 1 covers the opening, -1 lies on the wall
+// and shows the inner side with the Z brace.
+function wing(hinge, outer, y, h, c) {
+  const x = Math.min(hinge, outer), w = Math.abs(outer - hinge);
+  if (w < 0.3) return `<line x1="${hinge}" y1="${y}" x2="${hinge}" y2="${y + h}" stroke="${LINE}" stroke-width="1.2"/>`;
+  let out = `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${WOOD}" stroke="${LINE}" stroke-width="0.7"/>`;
+  for (let i = 1; i < 3; i++) {
+    const bx = x + w * i / 3;
+    out += `<line x1="${bx}" y1="${y}" x2="${bx}" y2="${y + h}" stroke="${LINE}" stroke-width="0.55"/>`;
+  }
+  if (c < 0) {
+    const t = y + h * 0.14, b = y + h * 0.86, r = Math.max(1.8, h * 0.055), hingeLeft = hinge < outer, iw = Math.max(0, w - 1.2);
+    out += `<rect x="${x + 0.6}" y="${t - r / 2}" width="${iw}" height="${r}" fill="${LINE}"/><rect x="${x + 0.6}" y="${b - r / 2}" width="${iw}" height="${r}" fill="${LINE}"/>`;
+    const x1 = hingeLeft ? x + 1.2 : x + w - 1.2, x2 = hingeLeft ? x + w - 1.2 : x + 1.2;
+    out += `<line x1="${x1}" y1="${b - r / 2}" x2="${x2}" y2="${t + r / 2}" stroke="${LINE}" stroke-width="${r * 0.85}" stroke-linecap="round"/>`;
+  }
+  return out;
+}
+
+// Single-sash window (half the height of a door, with a sill) or door, both with two folding wings.
+function draw(svg, door, p) {
+  const ow = 28, oh = door ? 70 : 35, ox = 18, oy = door ? 5 : 22, hw = ow / 2;
+  let out = `<rect x="${ox - 1.5}" y="${oy - 1.5}" width="${ow + 3}" height="${oh + 3}" rx="1.2" fill="none" stroke="${FRAME}" stroke-width="1.1"/>`
+    + `<rect x="${ox}" y="${oy}" width="${ow}" height="${oh}" fill="${GLASS}"/>`;
+  out += door
+    ? `<line x1="${ox + ow - 4}" y1="${oy + oh * 0.52}" x2="${ox + ow - 4}" y2="${oy + oh * 0.6}" stroke="${FRAME}" stroke-width="1.4" stroke-linecap="round"/>`
+    : `<line x1="${ox - 4}" y1="${oy + oh + 3}" x2="${ox + ow + 4}" y2="${oy + oh + 3}" stroke="${FRAME}" stroke-width="1.6" stroke-linecap="round"/>`;
+  const c = Math.cos(Math.PI * p), hl = ox - 1.5, hr = ox + ow + 1.5, span = hw + 1.5;
+  svg.innerHTML = out + wing(hl, hl + span * c, oy, oh, c) + wing(hr, hr - span * c, oy, oh, c);
+}
+
+function animate(i, svg, door, to) {
+  cancelAnimationFrame(anim[i]);
+  const from = shown[i], t0 = performance.now(), d = 750 * Math.abs(to - from);
+  const f = t => {
+    let u = d ? Math.min(1, (t - t0) / d) : 1;
+    u = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+    shown[i] = from + (to - from) * u;
+    draw(svg, door, shown[i]);
+    if (u < 1) anim[i] = requestAnimationFrame(f);
+  };
+  anim[i] = requestAnimationFrame(f);
+}
+
+function build() {
+  root.textContent = '';
+  (s.elements || []).forEach((e, i) => {
+    const el = document.createElement('div');
+    el.className = 'el';
+    el.innerHTML = '<span class="lbl"></span><svg viewBox="0 0 64 80" role="button"></svg><div class="foot"></div>';
+    el.querySelector('svg').addEventListener('click', () => {
+      if (!s.valid || s.lock || typeof requestAction !== 'function') return;
+      el.classList.add('busy');
+      setTimeout(() => el.classList.remove('busy'), 600);
+      requestAction('Toggle', i);
+    });
+    root.append(el);
+    shown[i] = e.closed ? 0 : 1;
+  });
+}
+
+function render() {
+  const t = s.texts || {};
+  $('invalid').hidden = !!s.valid;
+  root.hidden = !s.valid;
+  $('invalid').textContent = t.invalid || '';
+  if (!s.valid) return;
+
+  const els = s.elements || [];
+  const key = els.map(e => e.type).join('|');
+  if (key !== layout) { layout = key; build(); }
+  root.classList.toggle('one', els.length === 1);
+
+  els.forEach((e, i) => {
+    const el = root.children[i], svg = el.querySelector('svg'), door = e.type === 'door', target = e.closed ? 0 : 1;
+    el.querySelector('.lbl').textContent = e.name;
+    el.classList.toggle('locked', !!s.lock);
+    if (Math.abs(shown[i] - target) > 0.001) animate(i, svg, door, target); else draw(svg, door, target);
+
+    const foot = el.querySelector('.foot');
+    foot.textContent = '';
+    if (s.lock) {
+      const b = document.createElement('span');
+      b.className = 'badge';
+      b.innerHTML = ICONS[s.lock] || '';
+      b.append(t[s.lock] || '');
+      foot.append(b);
+    } else {
+      const b = document.createElement('button');
+      b.className = 'auto' + (e.manual ? '' : ' on');
+      b.textContent = t.auto;
+      b.addEventListener('click', () => { if (e.manual && typeof requestAction === 'function') requestAction('Auto', i); });
+      foot.append(b);
+    }
+  });
+}
+
+function showMessage() {
+  const m = $('message');
+  if (!s.message || (s.messageId || 0) === shownMessage) return;
+  shownMessage = s.messageId;
+  m.textContent = s.message;
+  m.hidden = false;
+  clearTimeout(messageTimer);
+  messageTimer = setTimeout(() => { m.hidden = true; }, 6000);
+}
+
+window.handleMessage = data => {
+  try {
+    s = typeof data === 'string' ? JSON.parse(data) : data;
+    render();
+    showMessage();
+  } catch (e) {}
+};
+
+window.addEventListener('resize', fit);
+window.addEventListener('load', () => { fit(); shade(); });
+fit();
+shade();
+render();
+})();
+</script>
