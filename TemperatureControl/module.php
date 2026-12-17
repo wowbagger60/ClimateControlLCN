@@ -69,10 +69,11 @@ class TemperatureControl extends IPSModuleStrict
     {
         parent::ApplyChanges();
 
-        // Read only: the setpoint of the active regulator (S1 when heating, S2 when cooling).
-        $this->RegisterVariableFloat('ActiveSetpoint', $this->Translate('Active setpoint'), '~Temperature', 0);
-        $this->RegisterVariableFloat('DefaultHeat', $this->Translate('Standard heating'), '~Temperature', 1);
-        $this->RegisterVariableFloat('DefaultCool', $this->Translate('Standard cooling'), '~Temperature', 2);
+        // Read only: the room temperature and the setpoint of the active regulator (S1 when heating, S2 when cooling).
+        $this->RegisterVariableFloat('RoomTemperature', $this->Translate('Room temperature'), '~Temperature', 0);
+        $this->RegisterVariableFloat('ActiveSetpoint', $this->Translate('Active setpoint'), '~Temperature', 1);
+        $this->RegisterVariableFloat('DefaultHeat', $this->Translate('Standard heating'), '~Temperature', 2);
+        $this->RegisterVariableFloat('DefaultCool', $this->Translate('Standard cooling'), '~Temperature', 3);
         $this->EnableAction('DefaultHeat');
         $this->EnableAction('DefaultCool');
         // New instance: the values written to the registers at commissioning.
@@ -567,6 +568,13 @@ class TemperatureControl extends IPSModuleStrict
     private function pushState(): void
     {
         $state = $this->tileState();
+        $temperature = $this->ReadPropertyInteger('Temperature');
+        if ($this->exists($temperature)) {
+            $value = GetValueFloat($temperature);
+            if (abs($this->GetValue('RoomTemperature') - $value) >= 0.001) {
+                $this->SetValue('RoomTemperature', $value);
+            }
+        }
         if ($state['valid'] && abs($this->GetValue('ActiveSetpoint') - $state['setpoint']) >= 0.001) {
             $this->SetValue('ActiveSetpoint', $state['setpoint']);
         }
